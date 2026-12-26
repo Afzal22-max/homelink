@@ -1,0 +1,6 @@
+{
+  "name": "HomeLink",
+  "description": "Private family communication, intercom, emergency alerts, two-way location sharing, and parent device management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

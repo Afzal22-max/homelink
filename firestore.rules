@@ -1,0 +1,537 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidMemberUids(list) {
+      return list is list && list.size() >= 1 && list.size() <= 20 &&
+             list[0] is string && list[0].size() >= 1 && list[0].size() <= 128;
+    }
+
+    function isValidStringList(list, maxSize) {
+      return list is list && list.size() <= maxSize &&
+             (list.size() == 0 || (list[0] is string && list[0].size() <= 128));
+    }
+
+    function isHouseholdMember(householdId) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/households/$(householdId)) &&
+             request.auth.uid in get(/databases/$(database)/documents/households/$(householdId)).data.memberUids;
+    }
+
+    function isHouseholdOwner(householdId) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/households/$(householdId)) &&
+             get(/databases/$(database)/documents/households/$(householdId)).data.ownerId == request.auth.uid;
+    }
+
+    // Batch-safe variants that inspect post-commit state so atomic household creation succeeds
+    function isHouseholdMemberAfter(householdId) {
+      return isSignedIn() &&
+             existsAfter(/databases/$(database)/documents/households/$(householdId)) &&
+             request.auth.uid in getAfter(/databases/$(database)/documents/households/$(householdId)).data.memberUids;
+    }
+
+    function isHouseholdOwnerAfter(householdId) {
+      return isSignedIn() &&
+             existsAfter(/databases/$(database)/documents/households/$(householdId)) &&
+             getAfter(/databases/$(database)/documents/households/$(householdId)).data.ownerId == request.auth.uid;
+    }
+
+    // --- Validation Helpers ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+             (!('activeHouseholdId' in data) || (data.activeHouseholdId is string && data.activeHouseholdId.size() <= 128)) &&
+             data.languageCode in ['en', 'hi'] &&
+             data.darkTheme is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidHousehold(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.inviteCode is string && data.inviteCode.size() >= 6 && data.inviteCode.size() <= 16 &&
+             data.pairingPin is string && data.pairingPin.size() == 6 && data.pairingPin.matches('^[0-9]{6}$') &&
+             isValidMemberUids(data.memberUids) &&
+             data.ownerId in data.memberUids &&
+             data.autoPlayAnnouncements is bool &&
+             data.locationRetentionHours is int && data.locationRetentionHours >= 1 && data.locationRetentionHours <= 720 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidInviteIndex(data) {
+      return data.householdId is string && isValidId(data.householdId) &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.householdName is string && data.householdName.size() >= 2 && data.householdName.size() <= 80 &&
+             data.pairingPin is string && data.pairingPin.matches('^[0-9]{6}$') &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidJoinRequest(data) {
+      return data.householdId is string && isValidId(data.householdId) &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 80 &&
+             data.deviceModel is string && data.deviceModel.size() >= 1 && data.deviceModel.size() <= 80 &&
+             data.androidVersion is string && data.androidVersion.size() >= 1 && data.androidVersion.size() <= 40 &&
+             data.inviteCode is string && data.inviteCode.size() >= 6 && data.inviteCode.size() <= 16 &&
+             data.pairingPin is string && data.pairingPin.matches('^[0-9]{6}$') &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMember(data) {
+      return data.householdId is string && isValidId(data.householdId) &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidMemberUids(data.memberUids) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.role in ['PARENT', 'MEMBER'] &&
+             data.status in ['APPROVED', 'REVOKED'] &&
+             data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 80 &&
+             data.deviceModel is string && data.deviceModel.size() >= 1 && data.deviceModel.size() <= 80 &&
+             data.androidVersion is string && data.androidVersion.size() >= 1 && data.androidVersion.size() <= 40 &&
+             data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 30 &&
+             data.batteryLevel is int && data.batteryLevel >= -1 && data.batteryLevel <= 100 &&
+             data.networkStatus is string && data.networkStatus.size() >= 1 && data.networkStatus.size() <= 40 &&
+             data.presenceStatus in ['HOME', 'AWAY', 'BUSY', 'ONLINE', 'OFFLINE'] &&
+             data.managementMode in ['STANDARD', 'DEVICE_OWNER'] &&
+             data.permissions is map &&
+             data.permissions.size() <= 15 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMessage(data) {
+      return data.householdId is string && isValidId(data.householdId) &&
+             isValidMemberUids(data.memberUids) &&
+             data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+             data.channel is string && data.channel.size() >= 1 && data.channel.size() <= 160 &&
+             data.msgType in ['TEXT', 'VOICE', 'ANNOUNCEMENT', 'IMAGE_REF', 'DOC_REF'] &&
+             data.body is string && data.body.size() >= 1 && data.body.size() <= 2000 &&
+             data.audioDurationSec is int && data.audioDurationSec >= 0 && data.audioDurationSec <= 600 &&
+             (!('replyToId' in data) || (data.replyToId is string && data.replyToId.size() <= 128)) &&
+             data.pinned is bool &&
+             isValidStringList(data.readBy, 20) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAlert(data) {
+      return data.householdId is string && isValidId(data.householdId) &&
+             isValidMemberUids(data.memberUids) &&
+             data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+             data.severity in ['SOS', 'URGENT', 'ANNOUNCEMENT', 'REMINDER', 'TEST'] &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 1000 &&
+             data.status in ['ACTIVE', 'ACKNOWLEDGED', 'RESOLVED'] &&
+             isValidStringList(data.acknowledgedBy, 20) &&
+             (!('latitude' in data) || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90)) &&
+             (!('longitude' in data) || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLocation(data) {
+      return data.householdId is string && isValidId(data.householdId) &&
+             isValidMemberUids(data.memberUids) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 80 &&
+             data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+             data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+             data.accuracyMeters is number && data.accuracyMeters >= 0 && data.accuracyMeters <= 50000 &&
+             data.source in ['GPS', 'FUSED', 'NETWORK', 'NEARBY'] &&
+             data.batteryLevel is int && data.batteryLevel >= -1 && data.batteryLevel <= 100 &&
+             data.sharingEnabled is bool &&
+             data.liveMode is bool &&
+             data.recordedAtEpochMs is int && data.recordedAtEpochMs > 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSession(data) {
+      return data.householdId is string && isValidId(data.householdId) &&
+             isValidMemberUids(data.memberUids) &&
+             data.initiatorId is string && data.initiatorId.size() >= 1 && data.initiatorId.size() <= 128 &&
+             data.initiatorName is string && data.initiatorName.size() >= 1 && data.initiatorName.size() <= 80 &&
+             data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+             data.kind in ['VOICE_CALL', 'VIDEO_CALL', 'WALKIE_TALKIE', 'SCREEN_SHARE', 'CAMERA_SHARE', 'DEVICE_ASSIST'] &&
+             data.status in ['REQUESTED', 'ACCEPTED', 'ACTIVE', 'REJECTED', 'ENDED'] &&
+             data.note is string && data.note.size() <= 300 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTask(data) {
+      return data.householdId is string && isValidId(data.householdId) &&
+             isValidMemberUids(data.memberUids) &&
+             data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+             data.category in ['TASK', 'GROCERY', 'REMINDER', 'NOTE', 'EVENT'] &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.details is string && data.details.size() <= 600 &&
+             data.completed is bool &&
+             data.dueDateLabel is string && data.dueDateLabel.size() <= 60 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAuditLog(data) {
+      return data.householdId is string && isValidId(data.householdId) &&
+             isValidMemberUids(data.memberUids) &&
+             data.actorId is string && data.actorId.size() >= 1 && data.actorId.size() <= 128 &&
+             data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80 &&
+             data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
+             data.target is string && data.target.size() <= 120 &&
+             data.detail is string && data.detail.size() <= 400 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Users (strictly owner-isolated PII)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'languageCode', 'darkTheme', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'activeHouseholdId', 'languageCode', 'darkTheme', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'activeHouseholdId', 'languageCode', 'darkTheme', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // 2. InviteIndex (get-only lookup by exact code; no list scraping)
+    match /inviteIndex/{inviteCode} {
+      allow get: if isSignedIn() && inviteCode.size() >= 6 && inviteCode.size() <= 16;
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       inviteCode.size() >= 6 && inviteCode.size() <= 16 &&
+                       incoming().keys().hasAll(['householdId', 'ownerId', 'householdName', 'pairingPin', 'createdAt']) &&
+                       incoming().keys().hasOnly(['householdId', 'ownerId', 'householdName', 'pairingPin', 'createdAt']) &&
+                       isValidInviteIndex(incoming()) &&
+                       incoming().ownerId == request.auth.uid;
+
+      allow update, delete: if isSignedIn() && existing().ownerId == request.auth.uid;
+    }
+
+    // 3. Households
+    match /households/{householdId} {
+      allow get: if isSignedIn() && isValidId(householdId) && request.auth.uid in existing().memberUids;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(householdId) &&
+                       incoming().keys().hasAll(['name', 'ownerId', 'inviteCode', 'pairingPin', 'memberUids', 'autoPlayAnnouncements', 'locationRetentionHours', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['name', 'ownerId', 'inviteCode', 'pairingPin', 'memberUids', 'autoPlayAnnouncements', 'locationRetentionHours', 'createdAt', 'updatedAt']) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().memberUids.size() == 1 &&
+                       incoming().memberUids[0] == request.auth.uid &&
+                       isValidHousehold(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(householdId) &&
+                       isValidHousehold(incoming()) &&
+                       existing().ownerId == request.auth.uid &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'inviteCode', 'pairingPin', 'memberUids', 'autoPlayAnnouncements', 'locationRetentionHours', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(householdId) && existing().ownerId == request.auth.uid;
+
+      // 3a. Join Requests (validated against inviteIndex & pairingPin)
+      match /joinRequests/{requestId} {
+        allow get: if isSignedIn() && isValidId(householdId) && isValidId(requestId) &&
+                      (existing().ownerId == request.auth.uid || existing().userId == request.auth.uid);
+        allow list: if isSignedIn() &&
+                       (resource.data.ownerId == request.auth.uid || resource.data.userId == request.auth.uid);
+
+        allow create: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(requestId) &&
+                         incoming().keys().hasAll(['householdId', 'ownerId', 'userId', 'displayName', 'deviceName', 'deviceModel', 'androidVersion', 'inviteCode', 'pairingPin', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['householdId', 'ownerId', 'userId', 'displayName', 'deviceName', 'deviceModel', 'androidVersion', 'inviteCode', 'pairingPin', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().householdId == householdId &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().status == 'PENDING' &&
+                         isValidJoinRequest(incoming()) &&
+                         exists(/databases/$(database)/documents/inviteIndex/$(incoming().inviteCode)) &&
+                         get(/databases/$(database)/documents/inviteIndex/$(incoming().inviteCode)).data.householdId == householdId &&
+                         get(/databases/$(database)/documents/inviteIndex/$(incoming().inviteCode)).data.ownerId == incoming().ownerId &&
+                         get(/databases/$(database)/documents/inviteIndex/$(incoming().inviteCode)).data.pairingPin == incoming().pairingPin;
+
+        allow update: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(requestId) &&
+                         isValidJoinRequest(incoming()) &&
+                         existing().ownerId == request.auth.uid &&
+                         incoming().householdId == existing().householdId &&
+                         incoming().ownerId == existing().ownerId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(householdId) && isValidId(requestId) &&
+                         (existing().ownerId == request.auth.uid || existing().userId == request.auth.uid);
+      }
+
+      // 3b. Enrolled Members & Permissions
+      match /members/{memberId} {
+        allow get: if isSignedIn() && isValidId(householdId) && isValidId(memberId) &&
+                      (request.auth.uid in existing().memberUids || existing().ownerId == request.auth.uid);
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(memberId) &&
+                         incoming().keys().hasAll(['householdId', 'ownerId', 'userId', 'memberUids', 'displayName', 'role', 'status', 'deviceName', 'deviceModel', 'androidVersion', 'appVersion', 'batteryLevel', 'networkStatus', 'presenceStatus', 'managementMode', 'permissions', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['householdId', 'ownerId', 'userId', 'memberUids', 'displayName', 'role', 'status', 'deviceName', 'deviceModel', 'androidVersion', 'appVersion', 'batteryLevel', 'networkStatus', 'presenceStatus', 'managementMode', 'permissions', 'createdAt', 'updatedAt']) &&
+                         incoming().householdId == householdId &&
+                         incoming().ownerId == request.auth.uid &&
+                         isValidMember(incoming()) &&
+                         isHouseholdOwnerAfter(householdId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(memberId) &&
+                         isValidMember(incoming()) &&
+                         incoming().householdId == existing().householdId &&
+                         incoming().ownerId == existing().ownerId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt && (
+                           // Tier 1: Parent/Owner can manage member status, role (except demoting self owner), permissions, memberUids sync
+                           (existing().ownerId == request.auth.uid &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'status', 'permissions', 'memberUids', 'deviceName', 'deviceModel', 'androidVersion', 'appVersion', 'batteryLevel', 'networkStatus', 'presenceStatus', 'managementMode', 'updatedAt'])) ||
+                           // Tier 2: Member can update ONLY their own live device telemetry & presence (cannot escalate role or modify permissions)
+                           (existing().userId == request.auth.uid &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'deviceName', 'deviceModel', 'androidVersion', 'appVersion', 'batteryLevel', 'networkStatus', 'presenceStatus', 'updatedAt']))
+                         );
+
+        allow delete: if isSignedIn() && isValidId(householdId) && isValidId(memberId) &&
+                         existing().ownerId == request.auth.uid && existing().userId != request.auth.uid;
+      }
+
+      // 3c. Messages (1:1 & group)
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(householdId) && isValidId(messageId) &&
+                      request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(messageId) &&
+                         incoming().keys().hasAll(['householdId', 'memberUids', 'senderId', 'senderName', 'channel', 'msgType', 'body', 'audioDurationSec', 'pinned', 'readBy', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['householdId', 'memberUids', 'senderId', 'senderName', 'channel', 'msgType', 'body', 'audioDurationSec', 'replyToId', 'pinned', 'readBy', 'createdAt', 'updatedAt']) &&
+                         incoming().householdId == householdId &&
+                         incoming().senderId == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         isValidMessage(incoming()) &&
+                         isHouseholdMember(householdId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(messageId) &&
+                         request.auth.uid in existing().memberUids &&
+                         isValidMessage(incoming()) &&
+                         incoming().householdId == existing().householdId &&
+                         incoming().senderId == existing().senderId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'readBy', 'body', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(householdId) && isValidId(messageId) &&
+                         (existing().senderId == request.auth.uid || isHouseholdOwner(householdId));
+      }
+
+      // 3d. Alerts & Emergency SOS
+      match /alerts/{alertId} {
+        allow get: if isSignedIn() && isValidId(householdId) && isValidId(alertId) &&
+                      request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(alertId) &&
+                         incoming().keys().hasAll(['householdId', 'memberUids', 'senderId', 'senderName', 'severity', 'title', 'message', 'status', 'acknowledgedBy', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['householdId', 'memberUids', 'senderId', 'senderName', 'severity', 'title', 'message', 'status', 'acknowledgedBy', 'latitude', 'longitude', 'createdAt', 'updatedAt']) &&
+                         incoming().householdId == householdId &&
+                         incoming().senderId == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         isValidAlert(incoming()) &&
+                         isHouseholdMember(householdId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(alertId) &&
+                         request.auth.uid in existing().memberUids &&
+                         existing().status != 'RESOLVED' &&
+                         isValidAlert(incoming()) &&
+                         incoming().householdId == existing().householdId &&
+                         incoming().senderId == existing().senderId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acknowledgedBy', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(householdId) && isValidId(alertId) && isHouseholdOwner(householdId);
+      }
+
+      // 3e. Two-way Locations
+      match /locations/{locationId} {
+        allow get: if isSignedIn() && isValidId(householdId) && isValidId(locationId) &&
+                      request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(locationId) &&
+                         incoming().keys().hasAll(['householdId', 'memberUids', 'userId', 'displayName', 'deviceName', 'latitude', 'longitude', 'accuracyMeters', 'source', 'batteryLevel', 'sharingEnabled', 'liveMode', 'recordedAtEpochMs', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['householdId', 'memberUids', 'userId', 'displayName', 'deviceName', 'latitude', 'longitude', 'accuracyMeters', 'source', 'batteryLevel', 'sharingEnabled', 'liveMode', 'recordedAtEpochMs', 'createdAt', 'updatedAt']) &&
+                         incoming().householdId == householdId &&
+                         incoming().userId == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         isValidLocation(incoming()) &&
+                         isHouseholdMember(householdId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(locationId) &&
+                         existing().userId == request.auth.uid &&
+                         isValidLocation(incoming()) &&
+                         incoming().householdId == existing().householdId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'deviceName', 'latitude', 'longitude', 'accuracyMeters', 'source', 'batteryLevel', 'sharingEnabled', 'liveMode', 'recordedAtEpochMs', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(householdId) && isValidId(locationId) &&
+                         (existing().userId == request.auth.uid || isHouseholdOwner(householdId));
+      }
+
+      // 3f. Sessions (Calls, Walkie-Talkie PTT, Screen Share, Camera Share, Device Assistance)
+      match /sessions/{sessionId} {
+        allow get: if isSignedIn() && isValidId(householdId) && isValidId(sessionId) &&
+                      request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(sessionId) &&
+                         incoming().keys().hasAll(['householdId', 'memberUids', 'initiatorId', 'initiatorName', 'targetId', 'kind', 'status', 'note', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['householdId', 'memberUids', 'initiatorId', 'initiatorName', 'targetId', 'kind', 'status', 'note', 'createdAt', 'updatedAt']) &&
+                         incoming().householdId == householdId &&
+                         incoming().initiatorId == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         isValidSession(incoming()) &&
+                         isHouseholdMember(householdId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(sessionId) &&
+                         request.auth.uid in existing().memberUids &&
+                         existing().status != 'ENDED' &&
+                         existing().status != 'REJECTED' &&
+                         isValidSession(incoming()) &&
+                         incoming().householdId == existing().householdId &&
+                         incoming().initiatorId == existing().initiatorId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(householdId) && isValidId(sessionId) && isHouseholdOwner(householdId);
+      }
+
+      // 3g. Shared Family Tasks, Groceries, Reminders, Notes, Events
+      match /tasks/{taskId} {
+        allow get: if isSignedIn() && isValidId(householdId) && isValidId(taskId) &&
+                      request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(taskId) &&
+                         incoming().keys().hasAll(['householdId', 'memberUids', 'authorId', 'authorName', 'category', 'title', 'details', 'completed', 'dueDateLabel', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['householdId', 'memberUids', 'authorId', 'authorName', 'category', 'title', 'details', 'completed', 'dueDateLabel', 'createdAt', 'updatedAt']) &&
+                         incoming().householdId == householdId &&
+                         incoming().authorId == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         isValidTask(incoming()) &&
+                         isHouseholdMember(householdId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(taskId) &&
+                         request.auth.uid in existing().memberUids &&
+                         isValidTask(incoming()) &&
+                         incoming().householdId == existing().householdId &&
+                         incoming().authorId == existing().authorId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'details', 'completed', 'dueDateLabel', 'category', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(householdId) && isValidId(taskId) &&
+                         (existing().authorId == request.auth.uid || isHouseholdOwner(householdId));
+      }
+
+      // 3h. Immutable Audit Logs
+      match /auditLogs/{logId} {
+        allow get: if isSignedIn() && isValidId(householdId) && isValidId(logId) &&
+                      request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(householdId) &&
+                         isValidId(logId) &&
+                         incoming().keys().hasAll(['householdId', 'memberUids', 'actorId', 'actorName', 'action', 'target', 'detail', 'createdAt']) &&
+                         incoming().keys().hasOnly(['householdId', 'memberUids', 'actorId', 'actorName', 'action', 'target', 'detail', 'createdAt']) &&
+                         incoming().householdId == householdId &&
+                         incoming().actorId == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         isValidAuditLog(incoming()) &&
+                         isHouseholdMemberAfter(householdId);
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}

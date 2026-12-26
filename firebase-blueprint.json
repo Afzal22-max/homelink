@@ -1,0 +1,260 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user preferences and active household reference.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID." },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "activeHouseholdId": { "type": "string" },
+        "languageCode": { "type": "string", "enum": ["en", "hi"] },
+        "darkTheme": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "languageCode", "darkTheme", "createdAt", "updatedAt"]
+    },
+    "Household": {
+      "title": "Household",
+      "description": "Private family network with invitation code and bounded member list.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "inviteCode": { "type": "string" },
+        "pairingPin": { "type": "string" },
+        "memberUids": { "type": "array", "description": "Bounded list (max 20) of approved member UIDs." },
+        "autoPlayAnnouncements": { "type": "boolean" },
+        "locationRetentionHours": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "ownerId", "inviteCode", "pairingPin", "memberUids", "autoPlayAnnouncements", "locationRetentionHours", "createdAt", "updatedAt"]
+    },
+    "InviteIndex": {
+      "title": "InviteIndex",
+      "description": "Single-document lookup mapping an invitation code to a household without enabling list scraping.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "householdName": { "type": "string" },
+        "pairingPin": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["householdId", "ownerId", "householdName", "pairingPin", "createdAt"]
+    },
+    "JoinRequest": {
+      "title": "JoinRequest",
+      "description": "Pending device enrollment request awaiting parent approval.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "deviceName": { "type": "string" },
+        "deviceModel": { "type": "string" },
+        "androidVersion": { "type": "string" },
+        "inviteCode": { "type": "string" },
+        "pairingPin": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["householdId", "ownerId", "userId", "displayName", "deviceName", "deviceModel", "androidVersion", "inviteCode", "pairingPin", "status", "createdAt", "updatedAt"]
+    },
+    "HouseholdMember": {
+      "title": "HouseholdMember",
+      "description": "Enrolled family device profile, telemetry, role, and mutual permissions.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "userId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["PARENT", "MEMBER"] },
+        "status": { "type": "string", "enum": ["APPROVED", "REVOKED"] },
+        "deviceName": { "type": "string" },
+        "deviceModel": { "type": "string" },
+        "androidVersion": { "type": "string" },
+        "appVersion": { "type": "string" },
+        "batteryLevel": { "type": "integer" },
+        "networkStatus": { "type": "string" },
+        "presenceStatus": { "type": "string", "enum": ["HOME", "AWAY", "BUSY", "ONLINE", "OFFLINE"] },
+        "managementMode": { "type": "string", "enum": ["STANDARD", "DEVICE_OWNER"] },
+        "permissions": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["householdId", "ownerId", "userId", "memberUids", "displayName", "role", "status", "deviceName", "deviceModel", "androidVersion", "appVersion", "batteryLevel", "networkStatus", "presenceStatus", "managementMode", "permissions", "createdAt", "updatedAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Household text, voice-note metadata, announcement, or media reference message.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "channel": { "type": "string" },
+        "msgType": { "type": "string", "enum": ["TEXT", "VOICE", "ANNOUNCEMENT", "IMAGE_REF", "DOC_REF"] },
+        "body": { "type": "string" },
+        "audioDurationSec": { "type": "integer" },
+        "replyToId": { "type": "string" },
+        "pinned": { "type": "boolean" },
+        "readBy": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["householdId", "memberUids", "senderId", "senderName", "channel", "msgType", "body", "audioDurationSec", "pinned", "readBy", "createdAt", "updatedAt"]
+    },
+    "AlertRecord": {
+      "title": "AlertRecord",
+      "description": "Emergency SOS, urgent notice, test alert, or household announcement.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "severity": { "type": "string", "enum": ["SOS", "URGENT", "ANNOUNCEMENT", "REMINDER", "TEST"] },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "ACKNOWLEDGED", "RESOLVED"] },
+        "acknowledgedBy": { "type": "array" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["householdId", "memberUids", "senderId", "senderName", "severity", "title", "message", "status", "acknowledgedBy", "createdAt", "updatedAt"]
+    },
+    "LocationRecord": {
+      "title": "LocationRecord",
+      "description": "Two-way consented family location update with accuracy, source, and timestamps.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "deviceName": { "type": "string" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "accuracyMeters": { "type": "number" },
+        "source": { "type": "string", "enum": ["GPS", "FUSED", "NETWORK", "NEARBY"] },
+        "batteryLevel": { "type": "integer" },
+        "sharingEnabled": { "type": "boolean" },
+        "liveMode": { "type": "boolean" },
+        "recordedAtEpochMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["householdId", "memberUids", "userId", "displayName", "deviceName", "latitude", "longitude", "accuracyMeters", "source", "batteryLevel", "sharingEnabled", "liveMode", "recordedAtEpochMs", "createdAt", "updatedAt"]
+    },
+    "CommSession": {
+      "title": "CommSession",
+      "description": "Consent-based signaling record for calls, walkie-talkie floor, screen share, camera share, and device assistance.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "initiatorId": { "type": "string" },
+        "initiatorName": { "type": "string" },
+        "targetId": { "type": "string" },
+        "kind": { "type": "string", "enum": ["VOICE_CALL", "VIDEO_CALL", "WALKIE_TALKIE", "SCREEN_SHARE", "CAMERA_SHARE", "DEVICE_ASSIST"] },
+        "status": { "type": "string", "enum": ["REQUESTED", "ACCEPTED", "ACTIVE", "REJECTED", "ENDED"] },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["householdId", "memberUids", "initiatorId", "initiatorName", "targetId", "kind", "status", "note", "createdAt", "updatedAt"]
+    },
+    "FamilyTask": {
+      "title": "FamilyTask",
+      "description": "Shared family task, grocery item, reminder, calendar event, or note.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "category": { "type": "string", "enum": ["TASK", "GROCERY", "REMINDER", "NOTE", "EVENT"] },
+        "title": { "type": "string" },
+        "details": { "type": "string" },
+        "completed": { "type": "boolean" },
+        "dueDateLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["householdId", "memberUids", "authorId", "authorName", "category", "title", "details", "completed", "dueDateLabel", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable household security, enrollment, consent, and management audit log.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "actorId": { "type": "string" },
+        "actorName": { "type": "string" },
+        "action": { "type": "string" },
+        "target": { "type": "string" },
+        "detail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["householdId", "memberUids", "actorId", "actorName", "action", "target", "detail", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user settings and active household ID."
+    },
+    "/inviteIndex/{inviteCode}": {
+      "schema": { "$ref": "#/entities/InviteIndex" },
+      "description": "Direct-lookup invitation code index without list access."
+    },
+    "/households/{householdId}": {
+      "schema": { "$ref": "#/entities/Household" },
+      "description": "Private family network root document."
+    },
+    "/households/{householdId}/joinRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/JoinRequest" },
+      "description": "Device pairing approval queue."
+    },
+    "/households/{householdId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/HouseholdMember" },
+      "description": "Enrolled devices and mutual permission states."
+    },
+    "/households/{householdId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Real-time 1:1 and group household messages."
+    },
+    "/households/{householdId}/alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/AlertRecord" },
+      "description": "Emergency SOS and urgent household alerts."
+    },
+    "/households/{householdId}/locations/{locationId}": {
+      "schema": { "$ref": "#/entities/LocationRecord" },
+      "description": "Consented two-way location records."
+    },
+    "/households/{householdId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/CommSession" },
+      "description": "Signaling state for calls, PTT, screen share, camera share, and assistance."
+    },
+    "/households/{householdId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/FamilyTask" },
+      "description": "Shared family tasks, groceries, reminders, notes, and events."
+    },
+    "/households/{householdId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only security and permission audit trail."
+    }
+  }
+}
